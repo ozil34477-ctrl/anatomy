@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تشريح بالواقع المعزز</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;color:#fff}
+body{background:#0b1426}
+canvas{position:fixed;inset:0}
+#ui{position:fixed;inset:0}
+#pad{position:absolute;inset:0;touch-action:none}
+.box{position:absolute;left:8px;right:8px;background:rgba(8,20,40,.85);border-radius:12px;padding:8px;text-align:center}
+#top{top:8px}#bottom{bottom:8px}
+h1{font-size:18px;margin:2px}p{margin:4px;font-size:14px;line-height:1.5}
+button{font:inherit;font-size:14px;margin:3px;padding:10px 12px;border:0;border-radius:8px;background:#24456f;color:#fff}
+#ar{background:#1b7f4b}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="pad"></div>
+  <div class="box" id="top"><h1 id="title" dir="auto"></h1><p id="info" dir="auto"></p></div>
+  <div class="box" id="bottom">
+    <div id="organs"></div>
+    <button id="iso">عزل / الكل</button><button id="quiz">اختبار</button><button id="ar">بدء الواقع المعزز</button>
+  </div>
+</div>
+<script>
+const R=0xbf2626,B=0x3359bf,P=0xe68c8c,N=0x73331f,G=0x408c33,T=0xd9a680,Y=0xe6cc66,E=0xb399a6;
+// [name, info, x,y,z, sx,sy,sz, color, cylinder?, rotZ]  Front faces +Z, patient's right is -X.
+const ORGANS={
+"Heart":["القلب",[
+["Right atrium","Receives deoxygenated blood from the venae cavae and coronary sinus. Contains the SA node.",-.045,.02,0,.07,.07,.07,B],
+["Left atrium","Receives oxygenated blood from the pulmonary veins.",.035,.035,-.03,.065,.06,.06,P],
+["Right ventricle","Pumps blood into the pulmonary trunk. Forms most of the anterior surface.",-.022,-.045,.012,.08,.1,.07,B,0,20],
+["Left ventricle","Pumps blood into the aorta. Its wall is about three times thicker than the right.",.035,-.045,-.008,.08,.12,.075,R,0,30],
+["Aorta","Main systemic artery. The coronary arteries arise from its root.",-.005,.09,-.012,.033,.045,.033,R,1],
+["Pulmonary trunk","Carries deoxygenated blood to the lungs. A saddle embolus lodges at its bifurcation.",.025,.075,.022,.028,.035,.028,B,1,-35]]],
+"Lungs":["الرئتان",[
+["Trachea","Supported by C-shaped cartilages. Bifurcates at the carina, about T4-T5.",0,.11,0,.025,.05,.025,E,1],
+["Right upper lobe","Above the horizontal fissure. The right lung has three lobes.",-.075,.055,0,.08,.07,.08,P],
+["Right middle lobe","Lies anteriorly, between the horizontal and oblique fissures.",-.082,-.005,.02,.085,.05,.065,T],
+["Right lower lobe","Mainly posterior. Its superior segment is a common site of aspiration when supine.",-.08,-.06,-.015,.095,.085,.085,P],
+["Left upper lobe","Includes the lingula. The left lung has two lobes.",.075,.035,.008,.08,.11,.08,P],
+["Left lower lobe","Separated from the upper lobe by the oblique fissure.",.08,-.055,-.015,.09,.095,.085,T]]],
+"Liver":["الكبد",[
+["Right lobe","Largest lobe, in the right upper quadrant under the diaphragm.",-.045,0,0,.15,.1,.1,N],
+["Left lobe","Separated anteriorly from the right lobe by the falciform ligament.",.06,.012,0,.1,.06,.07,0x964327],
+["Gallbladder","Stores and concentrates bile. Murphy's sign suggests cholecystitis.",-.035,-.055,.035,.03,.03,.03,G,1,35]]],
+"Stomach":["المعدة",[
+["Oesophagus","Joins the stomach at the gastro-oesophageal junction.",-.02,.11,0,.025,.04,.025,T,1],
+["Fundus","Dome above the cardia; often holds swallowed air.",.04,.065,0,.08,.07,.07,P],
+["Body","Main region; parietal cells secrete HCl and intrinsic factor.",.025,0,0,.085,.11,.07,R,0,-20],
+["Pylorus","Controls emptying into the duodenum. G cells are in the antrum.",-.035,-.055,0,.045,.055,.045,T,1,-70]]],
+"Kidneys":["الكليتان",[
+["Right kidney","Retroperitoneal; sits slightly lower than the left because of the liver.",-.07,.03,0,.055,.095,.04,N],
+["Left kidney","Retroperitoneal, roughly T12 to L3.",.07,.05,0,.055,.095,.04,N],
+["Right ureter","Carries urine to the bladder. Stones often lodge at its narrowings.",-.04,-.05,0,.01,.07,.01,Y,1,20],
+["Left ureter","Crosses the pelvic brim near the iliac bifurcation.",.04,-.04,0,.01,.075,.01,Y,1,-18],
+["Bladder","Stores urine. The detrusor muscle contracts during voiding.",0,-.135,0,.07,.055,.06,Y]]],
+"Brain":["الدماغ",[
+["Frontal lobe","Motor cortex and executive function. Broca's area is usually on the left.",-.055,.025,0,.11,.1,.09,P],
+["Parietal lobe","Primary somatosensory cortex in the postcentral gyrus.",.03,.05,0,.09,.075,.088,T],
+["Temporal lobe","Hearing and memory. Wernicke's area is in its posterior superior part (dominant side).",-.01,-.028,.008,.12,.05,.08,Y],
+["Occipital lobe","Primary visual cortex around the calcarine sulcus.",.08,.005,0,.065,.07,.075,E],
+["Cerebellum","Coordinates movement and balance. Lesions cause ipsilateral signs.",.06,-.055,0,.08,.05,.075,0xb8522f],
+["Brainstem","Midbrain, pons and medulla; holds cardiorespiratory centres.",.015,-.085,0,.028,.045,.028,E,1,15]]]};
+
+const $=id=>document.getElementById(id);
+const say=(t,i)=>{$("title").textContent=t;$("info").textContent=i};
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,.01,20);
+camera.position.z=.75;
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(devicePixelRatio);renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+document.body.prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x444455,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.5);sun.position.set(1,2,2);scene.add(sun);
+const organ=new THREE.Group();scene.add(organ);
+const reticle=new THREE.Mesh(new THREE.RingGeometry(.06,.075,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial());
+reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
+
+let current="Heart",selected=null,isolated=false,quiz=null,session=null,hitSource=null;
+
+function build(name){
+  current=name;selected=null;isolated=false;quiz=null;organ.clear();
+  for(const [n,info,x,y,z,sx,sy,sz,color,cyl,rz=0] of ORGANS[name][1]){
+    const geo=cyl?new THREE.CylinderGeometry(.5,.5,2,24):new THREE.SphereGeometry(.5,32,24);
+    const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.6}));
+    m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.z=rz*Math.PI/180;
+    m.userData={n,info};organ.add(m);
+  }
+  say(ORGANS[name][0],"اسحب للتدوير، وقرّب بإصبعين، واضغط على جزء لقراءة شرحه.");
+}
+
+function ask(feedback){
+  if(quiz.n===5){say(`النتيجة: ${quiz.score}/5`,feedback);quiz=null;return}
+  const list=organ.children.filter(m=>m!==quiz.target);
+  quiz.target=list[Math.floor(Math.random()*list.length)];
+  say(`سؤال ${++quiz.n}/5: اضغط على ${quiz.target.userData.n}`,feedback);
+}
+
+function tap(x,y){
+  if(session&&!organ.visible){
+    if(!reticle.visible)return;
+    organ.position.setFromMatrixPosition(reticle.matrix);organ.position.y+=.2;
+    const c=new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera(camera).matrixWorld);
+    organ.rotation.set(0,Math.atan2(c.x-organ.position.x,c.z-organ.position.z),0);
+    organ.visible=true;reticle.visible=false;
+    say(ORGANS[current][0],"اسحب للتدوير، وقرّب بإصبعين، واضغط على جزء.");return;
+  }
+  let cam=camera;
+  if(session){cam=renderer.xr.getCamera(camera).cameras[0];cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()}
+  const ray=new THREE.Raycaster();
+  ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},cam);
+  const hit=ray.intersectObjects(organ.children).find(h=>h.object.visible);
+  if(!hit)return;
+  if(selected)selected.material.emissive.set(0);
+  selected=hit.object;selected.material.emissive.set(0x666600);
+  const {n,info}=selected.userData;
+  if(!quiz){say(n,info);return}
+  const t=quiz.target.userData, ok=selected===quiz.target;
+  if(ok)quiz.score++;
+  ask((ok?"إجابة صحيحة. ":`إجابة خاطئة، هذا ${n} والمطلوب ${t.n}. `)+t.info);
+}
+
+const pts=new Map();let moved=false;
+$("pad").onpointerdown=e=>{if(!pts.size)moved=false;pts.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY});$("pad").setPointerCapture(e.pointerId)};
+$("pad").onpointermove=e=>{
+  const p=pts.get(e.pointerId);if(!p)return;
+  if(pts.size===2){
+    const o=[...pts].find(([id])=>id!==e.pointerId)[1];
+    const before=Math.hypot(p.x-o.x,p.y-o.y),now=Math.hypot(e.clientX-o.x,e.clientY-o.y);
+    if(before)organ.scale.setScalar(Math.min(5,Math.max(.4,organ.scale.x*now/before)));
+    moved=true;
+  }else{
+    if(Math.hypot(e.clientX-p.sx,e.clientY-p.sy)>12)moved=true;
+    if(moved)organ.rotation.y+=(e.clientX-p.x)*.01;
+  }
+  p.x=e.clientX;p.y=e.clientY;
+};
+$("pad").onpointerup=e=>{pts.delete(e.pointerId);if(!moved&&!pts.size)tap(e.clientX,e.clientY)};
+$("pad").onpointercancel=e=>pts.delete(e.pointerId);
+
+for(const key in ORGANS){
+  const b=document.createElement("button");b.textContent=ORGANS[key][0];b.onclick=()=>build(key);$("organs").append(b);
+}
+$("iso").onclick=()=>{if(quiz||!selected)return;isolated=!isolated;organ.children.forEach(m=>m.visible=!isolated||m===selected)};
+$("quiz").onclick=()=>{build(current);quiz={n:0,score:0,target:null};ask("")};
+
+$("ar").onclick=async()=>{
+  if(session){session.end();return}
+  try{
+    if(!navigator.xr||!await navigator.xr.isSessionSupported("immersive-ar"))throw new Error("unsupported");
+    const s=await navigator.xr.requestSession("immersive-ar",{requiredFeatures:["hit-test","dom-overlay"],domOverlay:{root:$("ui")}});
+    renderer.xr.setReferenceSpaceType("local");
+    await renderer.xr.setSession(s);
+    const space=await s.requestReferenceSpace("viewer");
+    hitSource=await s.requestHitTestSource({space});
+    session=s;organ.visible=false;organ.scale.setScalar(1);$("ar").textContent="إنهاء AR";
+    say(ORGANS[current][0],"حرّك الهاتف ببطء فوق طاولة حتى تظهر الحلقة، ثم اضغط.");
+    s.onend=()=>{
+      session=hitSource=null;organ.visible=true;reticle.visible=false;
+      organ.position.set(0,0,0);organ.rotation.set(0,0,0);organ.scale.setScalar(1);$("ar").textContent="بدء الواقع المعزز";
+    };
+  }catch(err){
+    say("تعذر تشغيل الواقع المعزز","افتح الرابط في Chrome على هاتف أندرويد يدعم ARCore واسمح بالكاميرا. العرض ثلاثي الأبعاد يعمل دونها.");
+  }
+};
+
+renderer.setAnimationLoop((time,frame)=>{
+  if(frame&&hitSource&&!organ.visible){
+    const hit=frame.getHitTestResults(hitSource)[0];
+    reticle.visible=!!hit;
+    if(hit)reticle.matrix.fromArray(hit.getPose(renderer.xr.getReferenceSpace()).transform.matrix);
+  }
+  renderer.render(scene,camera);
+});
+addEventListener("resize",()=>{if(session)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+build(current);
+</script>
+</body>
+</html>
